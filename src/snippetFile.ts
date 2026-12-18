@@ -34,3 +34,11 @@ export function upsertSnippet(content: string, name: string, snippet: CustomSnip
   );
   return updated.endsWith('\n') ? updated : `${updated}\n`;
 }
+
+/**
+ * Split code into snippet body lines (CRLF too) and escape the characters
+ * VS Code snippet syntax reserves, so insertion reproduces the code exactly.
+ */
+export function snippetBody(code: string): string[] {
+  return code.split(/\r?\n/).map((line) => line.replace(/[\\$]/g, '\\$&'));
+}

@@ -1110,6 +1110,12 @@ export function registerFeatureCommands(
     if (action.startsWith('Save')) {
       const isXml = action.includes('JUnit');
       const isJson = action.includes('JSON');
+      if (isJson && !currentResults) {
+        void vscode.window.showInformationMessage(
+          'No captured Playwright run to export yet. Run your tests first.',
+        );
+        return;
+      }
       const extension = isXml ? 'xml' : isJson ? 'json' : 'md';
       const uri = await vscode.window.showSaveDialog({
         filters: { [isXml ? 'JUnit XML' : isJson ? 'JSON' : 'Markdown']: [extension] },

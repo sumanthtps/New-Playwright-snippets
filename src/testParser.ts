@@ -17,7 +17,28 @@ export function extractTags(testName: string): string[] {
 const CALL_RE =
   /(?<![\w$.])((?:test\.describe|describe)(?:\.(?:only|skip|fixme|serial|parallel))*|(?:test|it)(?:\.(?:only|skip|fixme|fail))*)\s*\(/g;
 
-function regexCanStartAfter(previousCode: string): boolean {
+const REGEX_KEYWORDS = new Set([
+  'return',
+  'typeof',
+  'case',
+  'do',
+  'else',
+  'in',
+  'of',
+  'void',
+  'yield',
+  'await',
+  'delete',
+  'instanceof',
+  'new',
+  'throw',
+]);
+
+function regexCanStartAfter(source: string, index: number, previousCode: string): boolean {
+  // `</Button>` closes a JSX element; it is not a regex after `<`.
+  if (source[index - 1] === '<') return false;
+  const keyword = /([A-Za-z_$][\w$]*)\s*$/.exec(source.slice(Math.max(0, index - 32), index));
+  if (keyword) return REGEX_KEYWORDS.has(keyword[1]);
   return /[=([{,:;!&|?+*%^~<>-]/.test(previousCode || '=');
 }
 
@@ -54,6 +75,12 @@ function maskNonCode(source: string): string {
 
     if (state !== 'code') {
       if (char !== '\n' && char !== '\r') output[i] = ' ';
+      // Quoted strings and regex literals cannot span lines. Ending them at an
+      // unescaped newline stops JSX text such as `Don't` from hiding later tests.
+      if ((char === '\n' || char === '\r') && !escaped && state !== 'template') {
+        state = 'code';
+        continue;
+      }
       if (escaped) {
         escaped = false;
         continue;
@@ -93,7 +120,7 @@ function maskNonCode(source: string): string {
       state = char === "'" ? 'single' : char === '"' ? 'double' : 'template';
       continue;
     }
-    if (char === '/' && regexCanStartAfter(previousCode)) {
+    if (char === '/' && regexCanStartAfter(source, i, previousCode)) {
       output[i] = ' ';
       state = 'regex';
       regexClass = false;
@@ -128,9 +155,38 @@ function readString(source: string, start: number): { value: string; end: number
     const char = source[i];
     if (escaped) escaped = false;
     else if (char === '\\') escaped = true;
-    else if (char === quote) return { value: source.slice(start + 1, i), end: i + 1 };
+    else if (char === quote) {
+      const raw = source.slice(start + 1, i);
+      return { value: quote === '`' ? raw : unescapeString(raw), end: i + 1 };
+    }
   }
   return undefined;
+}
+
+const SIMPLE_ESCAPES: Record<string, string> = {
+  n: '\n',
+  r: '\r',
+  t: '\t',
+  b: '\b',
+  f: '\f',
+  v: '\v',
+  '0': '\0',
+};
+
+/** Decode JavaScript escapes so titles match the names Playwright reports. */
+function unescapeString(raw: string): string {
+  return raw.replace(
+    /\\(?:u\{([0-9A-Fa-f]+)\}|u([0-9A-Fa-f]{4})|x([0-9A-Fa-f]{2})|(\r\n|[\s\S]))/g,
+    (_match, codePoint: string, unicode: string, hex: string, other: string) => {
+      if (codePoint) {
+        const value = parseInt(codePoint, 16);
+        return value <= 0x10ffff ? String.fromCodePoint(value) : '';
+      }
+      if (unicode || hex) return String.fromCharCode(parseInt(unicode || hex, 16));
+      if (other === '\n' || other === '\r' || other === '\r\n') return '';
+      return SIMPLE_ESCAPES[other] ?? other;
+    },
+  );
 }
 
 function matchingCallEnd(masked: string, openParen: number): number {

@@ -9,6 +9,7 @@ import { boundedHistory, loadRunHistory, MAX_HISTORY_BYTES } from '../src/runHis
 import { ResultStore, RunRecord } from '../src/resultStore';
 import { parseReportJson } from '../src/resultParser';
 import { buildRunCommand } from '../src/config';
+import { parseEnvFile } from '../src/envFile';
 import { PlaywrightTestExplorer } from '../src/testExplorer';
 import { setResultsBaseDir, getResultsFilePath } from '../src/resultsPath';
 import { reset, state, workspace, Uri, EventEmitter } from './vscodeMock';
@@ -296,4 +297,42 @@ it('Test Explorer Inspector launches the selected file with --debug and preserve
   } finally {
     cancelled.dispose();
   }
+});
+it('history keeps runs saved with an unfinished step', () => {
+  const good = record('crashed');
+  const withStep = {
+    ...good,
+    specs: [
+      {
+        ...good.specs[0],
+        attempts: [
+          {
+            retry: 0,
+            status: 'interrupted',
+            duration: -1,
+            attachments: [],
+            steps: [{ title: 'step', duration: -1 }],
+          },
+        ],
+      },
+    ],
+  };
+  const file = path.join(storage, 'history-steps.json');
+  fs.writeFileSync(file, JSON.stringify([withStep]));
+  assert.deepEqual(
+    loadRunHistory(file).map((r) => r.id),
+    ['crashed'],
+  );
+});
+it('an unterminated quote in a .env file does not swallow later variables', () => {
+  assert.deepEqual(parseEnvFile("OUT_DIR='C:\\build\\'\nBASE_URL=http://x\nUSER=alice"), {
+    OUT_DIR: 'C:\\build\\',
+    BASE_URL: 'http://x',
+    USER: 'alice',
+  });
+  assert.deepEqual(parseEnvFile('GREETING="unterminated\nUSER=alice'), {
+    GREETING: '"unterminated',
+    USER: 'alice',
+  });
+  assert.deepEqual(parseEnvFile('MULTI="a\nb"\nUSER=alice'), { MULTI: 'a\nb', USER: 'alice' });
 });

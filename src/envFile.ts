@@ -12,6 +12,7 @@ export function parseEnvFile(raw: string): Record<string, string> {
     const key = match[1];
     let value = match[2];
     const quote = value[0];
+    const firstLine = i;
     if (quote === '"' || quote === "'" || quote === '`') {
       let end = 1;
       for (;;) {
@@ -24,6 +25,15 @@ export function parseEnvFile(raw: string): Record<string, string> {
         }
         if (end < value.length || i + 1 >= lines.length) break;
         value += '\n' + lines[++i];
+      }
+      if (end >= value.length) {
+        // No closing quote: like dotenv, read only this line so the
+        // variables that follow are not swallowed into this value.
+        i = firstLine;
+        value = match[2].split('#')[0].trim();
+        if (value.length > 1 && value[value.length - 1] === quote) value = value.slice(1, -1);
+        env[key] = value;
+        continue;
       }
       value = value.slice(1, end);
       if (quote === '"') value = value.replace(/\\n/g, '\n').replace(/\\r/g, '\r');

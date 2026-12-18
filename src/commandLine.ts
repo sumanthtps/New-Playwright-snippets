@@ -70,9 +70,14 @@ export function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** JSON report titles exclude the tags appended by Playwright's grep matcher. */
+/**
+ * JSON report titles exclude the tags Playwright adds to the string it greps.
+ * Playwright appends each suite's tags right after that suite's title, so tags
+ * can appear between title path segments as well as at the end.
+ */
 export function capturedTestPattern(title: string, titlePath?: readonly string[]): string {
-  return `${escapeRegex(titlePath?.length ? titlePath.join(' ') : title)}(?: @\\S+)*$`;
+  const segments = titlePath?.length ? titlePath : [title];
+  return `${segments.map(escapeRegex).join('(?: @\\S+)* ')}(?: @\\S+)*$`;
 }
 
 export function buildPlaywrightToolInvocation(

@@ -13,8 +13,11 @@ function isObject(value: unknown): value is JsonObject {
 function isString(value: unknown): value is string {
   return typeof value === 'string';
 }
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
 function isNonnegativeNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  return isFiniteNumber(value) && value >= 0;
 }
 function isArrayOf<T>(value: unknown, validate: (item: unknown) => item is T): value is T[] {
   return Array.isArray(value) && value.every(validate);
@@ -43,7 +46,8 @@ function isStep(value: unknown): value is TestAttempt['steps'][number] {
   return (
     isObject(value) &&
     isString(value.title) &&
-    isNonnegativeNumber(value.duration) &&
+    // Older runs saved Playwright's -1 for unfinished steps; keep those runs.
+    isFiniteNumber(value.duration) &&
     optionalFields(value, ['error'], isString)
   );
 }
@@ -52,7 +56,7 @@ function isAttempt(value: unknown): value is TestAttempt {
     isObject(value) &&
     isString(value.status) &&
     isNonnegativeNumber(value.retry) &&
-    isNonnegativeNumber(value.duration) &&
+    isFiniteNumber(value.duration) &&
     optionalFields(value, ['startTime', 'error', 'output'], isString) &&
     isArrayOf(value.attachments, isAttachment) &&
     isArrayOf(value.steps, isStep)
@@ -68,7 +72,7 @@ function isSpec(value: unknown): value is SpecResult {
   )
     return false;
   if (
-    !isNonnegativeNumber(value.duration) ||
+    !isFiniteNumber(value.duration) ||
     !isString(value.status) ||
     !['passed', 'failed', 'timedOut', 'skipped', 'flaky'].includes(value.status)
   )

@@ -77,6 +77,11 @@ function number(value: unknown, fallback = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
+/** Playwright reports -1 for steps and results that never finished. */
+function duration(value: unknown): number {
+  return Math.max(0, number(value));
+}
+
 function string(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
@@ -212,7 +217,7 @@ function flattenSuites(
           attempts: results.map((result) => ({
             retry: number(result.retry),
             status: string(result.status) ?? 'unknown',
-            duration: number(result.duration),
+            duration: duration(result.duration),
             startTime: string(result.startTime),
             error: lastError([result]),
             output: capturedOutput([result]),
@@ -224,7 +229,7 @@ function flattenSuites(
                 ? [
                     {
                       title,
-                      duration: number(step?.duration),
+                      duration: duration(step?.duration),
                       error: string(object(step?.error)?.message),
                     },
                   ]
@@ -236,7 +241,7 @@ function flattenSuites(
           file: resolvePath(file, rootDir),
           line: Math.max(0, Math.min(0x7ffffffe, Math.floor(number(spec.line, 1)) - 1)),
           status: outcome(test, finalResult),
-          duration: results.reduce((total, result) => total + number(result.duration), 0),
+          duration: results.reduce((total, result) => total + duration(result.duration), 0),
           projectName: string(test.projectName),
           error: lastError(results),
           traceFile: lastTrace(results, rootDir),
