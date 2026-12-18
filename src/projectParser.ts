@@ -127,6 +127,10 @@ function projectsArrayStart(content: string): number | undefined {
   return candidates.sort((left, right) => left.depth - right.depth)[0]?.start;
 }
 
+function isTemplateExpression(content: string, start: number, value: string): boolean {
+  return content[start] === '`' && value.includes('${');
+}
+
 function decodeString(content: string, start: number, end: number): string {
   return content.slice(start + 1, end - 1).replace(/\\(['"`\\])/g, '$1');
 }
@@ -156,7 +160,10 @@ export function extractProjectNames(content: string): string[] {
         if (content[colon] === ':' && /['"`]/.test(content[value])) {
           const valueEnd = skipString(content, value);
           const name = decodeString(content, value, valueEnd);
-          if (name && !names.includes(name)) names.push(name);
+          // A template with ${...} is only known at runtime; leave it out so
+          // the list counts as incomplete and the CLI supplies the real names.
+          if (name && !isTemplateExpression(content, value, name) && !names.includes(name))
+            names.push(name);
           i = valueEnd;
           continue;
         }
@@ -190,7 +197,8 @@ export function extractProjectNames(content: string): string[] {
       if (!/['"`]/.test(content[value])) continue;
       const end = skipString(content, value);
       const name = decodeString(content, value, end);
-      if (name && !names.includes(name)) names.push(name);
+      if (name && !isTemplateExpression(content, value, name) && !names.includes(name))
+        names.push(name);
       i = end;
       continue;
     }

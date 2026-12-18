@@ -16,7 +16,7 @@ import {
 } from '../src/projectParser';
 import { hasJsonReporterText, injectJsonReporterText } from '../src/reporterConfig';
 import { parseReportJson, stripTerminalFormatting } from '../src/resultParser';
-import { parseSnippetFile, upsertSnippet } from '../src/snippetFile';
+import { parseSnippetFile, snippetBody, upsertSnippet } from '../src/snippetFile';
 import { findTestAtLine, parseTests } from '../src/testParser';
 import { getResultsFileName } from '../src/resultsPath';
 import { injectVideoEnvironmentBridge } from '../src/videoConfig';
@@ -520,5 +520,95 @@ describe('automatic Playwright project detection', () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('editor parsing regressions', () => {
+  const names = (source: string) => parseTests(document(source)).map((item) => item.name);
+
+  it('keeps tests after a JSX closing tag visible', () => {
+    const source = [
+      "test('renders', async ({ mount }) => {",
+      '  await mount(<Button title="Submit">Submit</Button>);',
+      '});',
+      "test('second', async () => {});",
+      "test('third', async () => {});",
+    ].join('\n');
+    assert.deepEqual(names(source), ['renders', 'second', 'third']);
+  });
+
+  it('keeps tests after an apostrophe in JSX text visible', () => {
+    const source = [
+      "test('first', async ({ mount }) => {",
+      "  await mount(<Button>Don't click</Button>);",
+      '});',
+      "test('second', async () => {});",
+    ].join('\n');
+    assert.deepEqual(names(source), ['first', 'second']);
+  });
+
+  it('reads a regex after return as a regex', () => {
+    const source = [
+      "function hasQuote(s: string) { return /'/.test(s); }",
+      "test('first', async () => {});",
+      "test('second', async () => {});",
+    ].join('\n');
+    assert.deepEqual(names(source), ['first', 'second']);
+  });
+
+  it('decodes escapes in test titles like Playwright does', () => {
+    assert.deepEqual(names("test('it\\'s fine', async () => {});"), ["it's fine"]);
+    assert.deepEqual(names('test("say \\"hi\\" \\u00e9", async () => {});'), ['say "hi" é']);
+    assert.deepEqual(names('test(`raw \\n ${x}`, async () => {});'), ['raw \\n ${x}']);
+  });
+
+  it('matches cases inside a tagged describe block', () => {
+    const pattern = new RegExp(capturedTestPattern('pays 1', ['a.spec.ts', 'Checkout', 'pays 1']));
+    assert.ok(pattern.test('chromium a.spec.ts Checkout @t pays 1'));
+    assert.ok(pattern.test('chromium a.spec.ts Checkout @t @slow pays 1 @fast'));
+    assert.ok(!pattern.test('chromium a.spec.ts Checkout @t pays 10'));
+  });
+
+  it('leaves out project names that need runtime values', () => {
+    const config =
+      'export default defineConfig({ projects: [{ name: `chromium-${env}` }, { name: `firefox` }] });';
+    assert.deepEqual(extractProjectNames(config), ['firefox']);
+    assert.equal(isProjectListStaticallyComplete(config), false);
+  });
+
+  it('builds snippet bodies that insert the selected code unchanged', () => {
+    assert.deepEqual(snippetBody('const re = /\\d+/;\r\nawait page.goto(`${base}/x`);'), [
+      'const re = /\\\\d+/;',
+      'await page.goto(`\\${base}/x`);',
+    ]);
+  });
+
+  it('clamps durations of steps that never finished', () => {
+    const report = JSON.stringify({
+      config: { rootDir: '/repo' },
+      suites: [
+        {
+          specs: [
+            {
+              title: 'crash',
+              file: 'a.spec.ts',
+              line: 1,
+              tests: [
+                {
+                  status: 'unexpected',
+                  results: [
+                    { status: 'interrupted', duration: -1, steps: [{ title: 's', duration: -1 }] },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const spec = parseReportJson(report, '/repo')!.specs[0];
+    assert.equal(spec.duration, 0);
+    assert.equal(spec.attempts![0].duration, 0);
+    assert.equal(spec.attempts![0].steps[0].duration, 0);
   });
 });

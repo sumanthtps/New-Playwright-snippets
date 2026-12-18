@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseSnippetFile, upsertSnippet } from './snippetFile';
+import { parseSnippetFile, snippetBody, upsertSnippet } from './snippetFile';
 
 function getUserSnippetsDir(context: vscode.ExtensionContext): string {
   // globalStorageUri follows the active VS Code product/profile/user-data directory.
@@ -68,8 +68,7 @@ export async function saveAsSnippet(context: vscode.ExtensionContext): Promise<v
     if (choice !== 'Replace') return;
   }
 
-  // Split into lines and escape $ signs
-  const body = selectedText.split('\n').map((line) => line.replace(/\$/g, '\\$'));
+  const body = snippetBody(selectedText);
 
   const snippet = {
     prefix: prefix.trim(),
